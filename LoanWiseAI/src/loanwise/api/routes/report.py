@@ -7,6 +7,7 @@ from typing import Any
 from flask import Blueprint, Response, jsonify, request
 
 from loanwise.api.context import services
+from loanwise.api.owner import current_owner
 from loanwise.api.payload import read_payload
 from loanwise.api.responses import API_PREFIX, fail
 from loanwise.services.pdf_report import generate_loan_report_pdf
@@ -38,7 +39,7 @@ def download_report_pdf() -> Response | tuple[Response, int]:
     # If answers or result are missing, attempt lookup from history
     if (not answers or not result) and report_id is not None:
         try:
-            item = services().history.get(int(report_id))
+            item = services().history.get(int(report_id), owner_id=current_owner())
             if item:
                 answers = answers or item.get("inputs", {})
                 result = result or item.get("result", {})
@@ -73,7 +74,7 @@ def download_report_pdf() -> Response | tuple[Response, int]:
 @bp.get("/history/<int:item_id>/pdf")
 def download_history_pdf(item_id: int) -> Response | tuple[Response, int]:
     """Download PDF report for a historical check by ID."""
-    item = services().history.get(item_id)
+    item = services().history.get(item_id, owner_id=current_owner())
     if not item:
         return fail(f"Prediction #{item_id} not found in history.", 404)
 

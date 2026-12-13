@@ -1,5 +1,10 @@
 """SQLite-backed store of past predictions (``instance/loanwise.db`` by default).
 
+Every row belongs to one owner (an anonymous per-browser token issued by the
+API, see :mod:`loanwise.api.owner`). All reads, lookups and deletes are scoped
+to an owner, so one visitor can never see or remove another visitor's checks.
+Rows saved before ownership existed have no owner and are visible to nobody.
+
 Each call opens its own short-lived connection, so one repository instance can
 be shared safely across request threads; writes are additionally serialised
 with a lock to avoid ``database is locked`` errors under the dev server.
@@ -24,18 +29,24 @@ CREATE TABLE IF NOT EXISTS predictions (
     approved    INTEGER NOT NULL,
     verdict     TEXT    NOT NULL,
     confidence  REAL    NOT NULL,
-    result      TEXT
+    result      TEXT,
+    owner_id    TEXT
 )
 """
+_INDEX = "CREATE INDEX IF NOT EXISTS idx_predictions_owner ON predictions (owner_id, id)"
 _INSERT = (
-    "INSERT INTO predictions (created_at, inputs, approved, verdict, confidence, result) "
-    "VALUES (?, ?, ?, ?, ?, ?)"
+    "INSERT INTO predictions (created_at, inputs, approved, verdict, confidence, result, owner_id) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?)"
 )
 _SELECT_RECENT = (
     "SELECT id, created_at, inputs, approved, verdict, confidence "
-    "FROM predictions ORDER BY id DESC LIMIT ?"
+    "FROM predictions WHERE owner_id = ? ORDER BY id DESC LIMIT ?"
 )
-_DELETE_ALL = "DELETE FROM predictions"
+_SELECT_ONE = (
+    "SELECT id, created_at, inputs, approved, verdict, confidence, result "
+    "FROM predictions WHERE id = ? AND owner_id = ?"
+)
+_DELETE_OWNED = "DELETE FROM predictions WHERE owner_id = ?"
 _CONNECT_TIMEOUT_SECONDS = 10
 
 
@@ -60,6 +71,10 @@ class HistoryRepository:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.execute(_SCHEMA)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(predictions)")}
+            if "owner_id" not in columns:  # databases created before ownership existed
+                conn.execute("ALTER TABLE predictions ADD COLUMN owner_id TEXT")
+            conn.execute(_INDEX)
 
     def add(
         self,
@@ -69,8 +84,11 @@ class HistoryRepository:
         verdict: str,
         confidence: float,
         result: Mapping[str, Any] | None = None,
+        owner_id: str,
     ) -> int:
-        """Store one prediction and return its new id."""
+        """Store one prediction for ``owner_id`` and return its new id."""
+        if not owner_id:
+            raise ValueError("owner_id is required")
         created = datetime.now(timezone.utc).isoformat(timespec="seconds")
         row = (
             created,
@@ -79,18 +97,18 @@ class HistoryRepository:
             verdict,
             float(confidence),
             json.dumps(dict(result), ensure_ascii=False) if result else None,
+            owner_id,
         )
         with self._write_lock, self._connect() as conn:
             cursor = conn.execute(_INSERT, row)
             return int(cursor.lastrowid or 0)
 
-    def get(self, prediction_id: int) -> dict[str, Any] | None:
-        """Fetch a single prediction row by ID."""
+    def get(self, prediction_id: int, *, owner_id: str) -> dict[str, Any] | None:
+        """Fetch one prediction by ID, or None if it does not exist or belongs to someone else."""
+        if not owner_id:
+            return None
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT id, created_at, inputs, approved, verdict, confidence, result FROM predictions WHERE id = ?",
-                (int(prediction_id),),
-            ).fetchone()
+            row = conn.execute(_SELECT_ONE, (int(prediction_id), owner_id)).fetchone()
         if not row:
             return None
         res_data = json.loads(row["result"]) if row["result"] else {}
@@ -104,10 +122,12 @@ class HistoryRepository:
             "result": res_data,
         }
 
-    def list_recent(self, limit: int = 50) -> list[HistoryItem]:
-        """Return up to ``limit`` predictions, newest first."""
+    def list_recent(self, *, owner_id: str, limit: int = 50) -> list[HistoryItem]:
+        """Return up to ``limit`` of ``owner_id``'s predictions, newest first."""
+        if not owner_id:
+            return []
         with self._connect() as conn:
-            rows = conn.execute(_SELECT_RECENT, (int(limit),)).fetchall()
+            rows = conn.execute(_SELECT_RECENT, (owner_id, int(limit))).fetchall()
         return [
             HistoryItem(
                 id=row["id"],
@@ -120,10 +140,12 @@ class HistoryRepository:
             for row in rows
         ]
 
-    def clear(self) -> None:
-        """Delete every stored prediction."""
+    def clear(self, *, owner_id: str) -> None:
+        """Delete every prediction that belongs to ``owner_id`` (nobody else's)."""
+        if not owner_id:
+            return
         with self._write_lock, self._connect() as conn:
-            conn.execute(_DELETE_ALL)
+            conn.execute(_DELETE_OWNED, (owner_id,))
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:

@@ -7,6 +7,7 @@ from typing import Final
 from flask import Blueprint, Response, request
 
 from loanwise.api.context import services
+from loanwise.api.owner import current_owner
 from loanwise.api.responses import API_PREFIX, ok
 
 bp = Blueprint("history", __name__, url_prefix=API_PREFIX)
@@ -17,14 +18,15 @@ MAX_LIMIT: Final = 500
 
 @bp.get("/history")
 def list_history() -> Response:
-    """Return recent predictions, newest first (``?limit=`` 1-500, default 50)."""
-    return ok(items=services().history.list_recent(_requested_limit()))
+    """Return the caller's own recent predictions, newest first (``?limit=`` 1-500, default 50)."""
+    items = services().history.list_recent(owner_id=current_owner(), limit=_requested_limit())
+    return ok(items=items)
 
 
 @bp.delete("/history")
 def clear_history() -> Response:
-    """Delete every stored prediction."""
-    services().history.clear()
+    """Delete the caller's own predictions (other visitors' records are untouched)."""
+    services().history.clear(owner_id=current_owner())
     return ok()
 
 

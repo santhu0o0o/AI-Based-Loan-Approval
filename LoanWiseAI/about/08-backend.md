@@ -319,7 +319,9 @@ Order of checks inside the service matters: validation runs **before** the model
 
 ### `GET /api/history?limit=N`
 
-Newest first. `limit` defaults to 50, is clamped to 1..500, and falls back to 50 if it is not an integer (`?limit=abc` is treated as 50, not an error).
+Only the **caller's own** checks, newest first. On the first `/api/*` request the server issues a random, `HttpOnly`, `SameSite=Lax` cookie (`loanwise_owner`, see [api/owner.py](../src/loanwise/api/owner.py)); every prediction is stored with that owner token, and history listing, PDF export by id and delete are all filtered by it in SQL. A visitor can never read, download or delete another visitor's checks. Rows saved before this change have no owner and are hidden from everyone.
+
+ `limit` defaults to 50, is clamped to 1..500, and falls back to 50 if it is not an integer (`?limit=abc` is treated as 50, not an error).
 
 ```json
 {"ok": true, "items": [
@@ -335,7 +337,7 @@ Newest first. `limit` defaults to 50, is clamped to 1..500, and falls back to 50
 
 ### `DELETE /api/history`
 
-Deletes every row. Response: `{"ok": true}`. There is no authentication (see section B15).
+Deletes the caller's own rows only; other visitors' history is untouched. Response: `{"ok": true}`. There are still no user accounts (see section B15): "your history" means "this browser's history".
 
 ### `GET /api/health`
 

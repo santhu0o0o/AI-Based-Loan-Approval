@@ -21,6 +21,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { EmptyArt, Petals, SproutArt, VerdictStamp } from '../components/art.jsx';
+import ClaimSteps from '../components/claim.jsx';
 import { ConfidenceRing, Disclaimer, useCountUp } from '../components/bits.jsx';
 import { useToast } from '../components/toast.jsx';
 import { groupIN, rupees, yearsLabel } from '../lib/format.js';
@@ -383,6 +384,11 @@ export default function Result() {
           </p>
         </div>
       </div>
+      {approved && (
+        <div className="wrap">
+          <ClaimSteps answers={answers || {}} emi={result.emi_estimate} />
+        </div>
+      )}
       <div className="wrap">
         <Disclaimer compact />
       </div>

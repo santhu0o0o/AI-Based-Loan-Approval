@@ -15,6 +15,7 @@ from flask import Flask, Response, request
 
 from loanwise.api.context import AppServices, attach_services
 from loanwise.api.errors import register_error_handlers
+from loanwise.api.owner import register_owner_cookie
 from loanwise.api.routes import API_BLUEPRINTS
 from loanwise.api.spa import bp as spa_blueprint
 from loanwise.config import Settings
@@ -55,6 +56,7 @@ def create_app(
         app.register_blueprint(blueprint)
     app.register_blueprint(spa_blueprint)  # last: its catch-all route must not shadow the API
     register_error_handlers(app)
+    register_owner_cookie(app)
     _register_response_headers(app, settings.cors_origins)
     return app
 

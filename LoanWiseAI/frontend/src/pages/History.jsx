@@ -50,7 +50,7 @@ export default function History() {
       await api.clearHistory();
       setState({ status: 'ready', items: [] });
       setConfirming(false);
-      toast.show({ kind: 'success', message: 'All past checks were deleted.' });
+      toast.show({ kind: 'success', message: 'All your past checks were deleted.' });
     } catch (err) {
       toast.show({ kind: 'error', message: err.message });
     } finally {
@@ -80,7 +80,10 @@ export default function History() {
   return (
     <div className="wrap">
       <PageHead title="Your past checks">
-        <p>Every time you check your chances, we keep a note here so you can compare.</p>
+        <p>
+          Every time you check your chances, we keep a note here so you can compare. Only your own checks from this
+          browser are shown. Nobody else can see them.
+        </p>
       </PageHead>
 
       {state.status === 'loading' && (

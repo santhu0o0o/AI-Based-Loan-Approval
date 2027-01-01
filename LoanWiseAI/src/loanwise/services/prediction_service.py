@@ -91,8 +91,10 @@ class PredictionService:
         """True when a model is available for predictions."""
         return self._models.get() is not None
 
-    def predict(self, payload: dict[str, Any]) -> PredictionResult:
-        """Score one application.
+    def predict(self, payload: dict[str, Any], *, owner_id: str | None = None) -> PredictionResult:
+        """Score one application and record it in ``owner_id``'s history.
+
+        When ``owner_id`` is None the prediction is returned but not saved.
 
         Raises:
             InvalidApplicationError: if any answer fails validation (checked first,
@@ -112,11 +114,15 @@ class PredictionService:
             decision=apply_guardrails(checked.cleaned, p_approve),
             warnings=checked.warnings + sanitized.warnings,
         )
-        result.id = self._save(checked.cleaned, result)
+        result.id = self._save(checked.cleaned, result, owner_id)
         return result
 
-    def _save(self, cleaned: dict[str, Any], result: PredictionResult) -> int | None:
+    def _save(
+        self, cleaned: dict[str, Any], result: PredictionResult, owner_id: str | None
+    ) -> int | None:
         """Persist the prediction; history is nice-to-have, so failures only log."""
+        if not owner_id:
+            return None
         try:
             return self._history.add(
                 cleaned,
@@ -124,6 +130,7 @@ class PredictionService:
                 verdict=result.decision.verdict,
                 confidence=result.decision.confidence,
                 result=result.to_record(),
+                owner_id=owner_id,
             )
         except Exception:
             log.exception("Could not save prediction history")

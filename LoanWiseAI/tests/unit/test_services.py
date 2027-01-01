@@ -44,6 +44,9 @@ class _FailingHistory(HistoryRepository):
         raise OSError("disk full")
 
 
+OWNER = "a" * 32
+
+
 class _TempDirCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
@@ -58,7 +61,7 @@ class PredictionServiceTests(_TempDirCase):
         return PredictionService(StaticModelProvider(model or FakeModel()), self.history)
 
     def test_success_is_saved_with_raw_probability(self) -> None:
-        result = self.service().predict(good_form())
+        result = self.service().predict(good_form(), owner_id=OWNER)
         self.assertTrue(result.decision.approved)
         self.assertIsInstance(result.id, int)
         body = result.to_response()
@@ -66,13 +69,18 @@ class PredictionServiceTests(_TempDirCase):
         self.assertEqual(list(body)[-1], "id")
         self.assertNotIn("model_probability", body)
         self.assertEqual(result.to_record()["model_probability"], 0.9)
-        self.assertEqual(self.history.list_recent()[0]["id"], result.id)
+        self.assertEqual(self.history.list_recent(owner_id=OWNER)[0]["id"], result.id)
+        self.assertEqual(self.history.list_recent(owner_id="someone-else"), [])
+
+    def test_prediction_without_owner_is_not_saved(self) -> None:
+        result = self.service().predict(good_form())
+        self.assertIsNone(result.id)
 
     def test_invalid_application_raises_with_all_errors(self) -> None:
         with self.assertRaises(InvalidApplicationError) as ctx:
-            self.service().predict({"gender": "dog"})
+            self.service().predict({"gender": "dog"}, owner_id=OWNER)
         self.assertIn("gender", ctx.exception.errors)
-        self.assertEqual(self.history.list_recent(), [])
+        self.assertEqual(self.history.list_recent(owner_id=OWNER), [])
 
     def test_validation_runs_before_model_lookup(self) -> None:
         service = PredictionService(_NoModel(), self.history)
@@ -92,7 +100,7 @@ class PredictionServiceTests(_TempDirCase):
             StaticModelProvider(FakeModel()), _FailingHistory(self.tmp / "f.db")
         )
         with self.assertLogs("loanwise", "ERROR"):
-            result = service.predict(good_form())
+            result = service.predict(good_form(), owner_id=OWNER)
         self.assertIsNone(result.id)
         self.assertTrue(result.decision.approved)
 
